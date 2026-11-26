@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, run_kind %}
+{% from "_macros.html" import badge, host_tag, run_kind %}
 {% block content %}
 <div class="pagehead">
   <h1>Hosts</h1>
@@ -65,7 +65,7 @@
   {% for h in hosts %}
     <tr>
       <td>
-        <a href="/hosts/{{ h.id }}"><strong>{{ h.name }}</strong></a>{% if h.scope == 'home' %} <span class="tag">home folder</span>{% endif %}
+        <a href="/hosts/{{ h.id }}"><strong>{{ h.name }}</strong></a>{{ host_tag(h.scope) }}
         <div class="sub">{{ h.user }}@{{ h.address }}{% if h.port != 22 %}:{{ h.port }}{% endif %}{% if not h.enabled %} · <em>disabled</em>{% endif %}{% if h.backup_window %} · {{ h.backup_window }}{% endif %}</div>
       </td>
       <td>

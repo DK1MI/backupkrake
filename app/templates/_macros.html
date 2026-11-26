@@ -2,6 +2,13 @@
 <span class="badge {{ status }}">{{ status }}</span>
 {%- endmacro %}
 
+{# Tag for the kind of host; whole-system hosts, the common case, get none. #}
+{% macro host_tag(scope) -%}
+{%- if scope == 'home' %} <span class="tag" title="Home folder only: a normal user's home folder">home folder</span>
+{%- elif scope == 'routeros' %} <span class="tag" title="MikroTik router: configuration export and binary backup">MikroTik</span>
+{%- endif -%}
+{%- endmacro %}
+
 {% macro run_kind(run) -%}
-{{- run.kind }}{% if run.host_name %} · {{ run.host_name }}{% endif -%}
+{{- run.kind }}{% if run.host_name %} · {{ run.host_name }}{{ host_tag(run.host_scope) }}{% endif -%}
 {%- endmacro %}

@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge %}
+{% from "_macros.html" import badge, host_tag %}
 {% block title %}{{ host.name }} · Backupkrake{% endblock %}
 {% block content %}
 <div class="pagehead">
   <div>
     <div class="crumbs"><a href="/">Hosts</a> /</div>
     <h1>{{ host.name }}</h1>
-    <div class="sub">{% if host.scope == 'home' %}<span class="tag">home folder</span> {% elif host.scope == 'routeros' %}<span class="tag">MikroTik</span> {% endif %}{{ host.user }}@{{ host.address }}{% if host.port != 22 %}:{{ host.port }}{% endif %}
+    <div class="sub">{{ host_tag(host.scope) }}{% if host.scope != 'system' %} {% endif %}{{ host.user }}@{{ host.address }}{% if host.port != 22 %}:{{ host.port }}{% endif %}
       · {% if host.enabled and host.schedule %}<code>{{ host.schedule }}</code>, next {{ next|dt }}{% else %}manual only{% endif %}{% if next_retry %} · <strong>retry at {{ next_retry|dt }}</strong> (host was unreachable){% endif %}
       {% if host.backup_window %} · window {{ host.backup_window }}{% endif %}
       {% if host.bwlimit and host.bwlimit != '0' %} · max {{ host.bwlimit }}/s{% endif %}

@@ -223,6 +223,12 @@ def test_web_routeros_host(client, router):
     assert "export.rsc" in client.get(f"{url}/browse/{snap}").text
     assert client.post(url + "/verify", follow_redirects=False).status_code == 303
 
+    # the host kind is shown next to the host in run lists, on the run page and the dashboard
+    tag = 'title="MikroTik router: configuration export and binary backup">MikroTik</span>'
+    for page in ("/runs", url, f"/runs/{rid}", "/"):
+        assert tag in client.get(page).text, page
+    assert db.list_runs(host_id=host["id"])[0]["host_scope"] == "routeros"
+
     # switching an existing router to another kind (or back) is refused
     r = client.post(url + "/edit", data={**form, "scope": "system", "paths": "/etc", "user": "root"})
     assert "switched to or from MikroTik router" in r.text

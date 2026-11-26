@@ -34,6 +34,8 @@ that, it's worth a look now and then:
 
 The **Runs** page lists every backup, restore, offsite upload, check and test, newest first. Click one for
 its log, summary and statistics. Active runs show a live log with progress and can be **cancelled**.
+Next to the host name, a tag shows the kind of host: *home folder* or *MikroTik*; whole-system hosts
+have none. The dashboard and the host pages show the same tags.
 
 | Status | Meaning |
 |---|---|

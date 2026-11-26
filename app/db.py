@@ -210,24 +210,29 @@ def update_run(run_id: int, **fields: Any) -> None:
 
 
 def get_run(run_id: int) -> dict | None:
-    r = one("SELECT * FROM runs WHERE id=?", (run_id,))
+    r = one(f"SELECT {_RUN_COLS} WHERE runs.id=?", (run_id,))
     if r:
         r["stats"] = json.loads(r["stats"] or "{}")
     return r
 
 
+# Runs plus the kind of host they belong to (host_scope: system/home/routeros; NULL for offsite
+# targets and deleted hosts), so run lists can show it.
+_RUN_COLS = "runs.*, hosts.scope AS host_scope FROM runs LEFT JOIN hosts ON hosts.id = runs.host_id"
+
+
 def list_runs(host_id: int | None = None, limit: int = 50, kind: str | None = None) -> list[dict]:
     where, args = [], []
     if host_id is not None:
-        where.append("host_id=?")
+        where.append("runs.host_id=?")
         args.append(host_id)
     if kind is not None:
-        where.append("kind=?")
+        where.append("runs.kind=?")
         args.append(kind)
-    sql = "SELECT * FROM runs"
+    sql = f"SELECT {_RUN_COLS}"
     if where:
         sql += " WHERE " + " AND ".join(where)
-    sql += " ORDER BY id DESC LIMIT ?"
+    sql += " ORDER BY runs.id DESC LIMIT ?"
     rows = query(sql, tuple(args) + (limit,))
     for r in rows:
         r["stats"] = json.loads(r["stats"] or "{}")
