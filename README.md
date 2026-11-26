@@ -40,7 +40,7 @@ printf 'BACKUPKRAKE_ADMIN_PASSWORD=%s\n' "$(openssl rand -base64 18)" > .env && 
 ```yaml
 services:
   backupkrake:
-    image: ghcr.io/dk1mi/backupkrake:0.6.1
+    image: ghcr.io/dk1mi/backupkrake:0.7.0
     container_name: backupkrake
     restart: unless-stopped
     ports:
