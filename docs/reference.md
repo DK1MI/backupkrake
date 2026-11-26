@@ -10,7 +10,7 @@
 | `BACKUPKRAKE_MAX_PARALLEL` | `2` | Backups, restores and content checks running at the same time |
 | `BACKUPKRAKE_DATA_DIR` | `/data` | Snapshot storage (change the volume instead) |
 | `BACKUPKRAKE_CONFIG_DIR` | `/config` | Database, keys, logs (change the volume instead) |
-| `BACKUPKRAKE_SSH_BIN`, `BACKUPKRAKE_RSYNC_BIN`, `BACKUPKRAKE_RESTIC_BIN` | `ssh`, `rsync`, `restic` | Programs to run; for development and tests |
+| `BACKUPKRAKE_SSH_BIN`, `BACKUPKRAKE_RSYNC_BIN`, `BACKUPKRAKE_RESTIC_BIN`, `BACKUPKRAKE_SCP_BIN` | `ssh`, `rsync`, `restic`, `scp` | Programs to run; for development and tests |
 | `BACKUPKRAKE_SCHEDULER` | `1` | `0` disables all scheduled jobs; for tests |
 
 The web UI listens on port **8080** inside the container.
@@ -44,16 +44,17 @@ On the clients:
 | `~/.backupkrake-restore/<host>-<snapshot>/` | restores to the staging directory (home-folder hosts) |
 | `/var/backups/backupkrake/` | dumps written by the [presets](backups.md#databases-and-containers) (whole-system hosts) |
 | `~/.backupkrake-dumps/` | dumps written by the presets (home-folder hosts) |
+| `backupkrake.backup` (your choice) | binary backup file a MikroTik router creates for Backupkrake to download |
 | `*.bkrestore-<time>` | copies of files a restore overwrote or deleted |
 
 ## Host settings
 
 | Setting | Default | Notes |
 |---|---|---|
-| Kind | Whole system | or Home folder only |
+| Kind | Whole system | or Home folder only, or MikroTik router (can't be switched to or from later) |
 | Name | | `[A-Za-z0-9][A-Za-z0-9._-]{0,62}`, can't be changed |
 | Address, SSH port | port 22 | hostname, IPv4 or IPv6 |
-| SSH user | `root` | |
+| SSH user | `root` | home-folder hosts: none; MikroTik routers: `backupkrake` |
 | Paths | `/etc /home /root /var /opt /srv /usr/local` | home-folder hosts: `.` |
 | Excludes | caches, `/var/tmp/`, container storage, journal, `*.swp`, `lost+found/` | rsync patterns |
 | Preserve ACLs and extended attributes | on | off for home-folder hosts |
@@ -66,6 +67,11 @@ On the clients:
 | Overdue alert after | global default | days; 0 = never |
 | Pre-/post-backup command | | run via SSH; need the unrestricted key |
 | Extra rsync arguments | | appended to the rsync command |
+| Include secrets | on | MikroTik routers only: `/export terse show-sensitive` |
+| Binary backup file | none | MikroTik routers only: a `.backup` file name on the router; warning if missing or older than two days |
+
+Paths, excludes, the ACL and filesystem options, the bandwidth limit, pre/post commands and extra rsync
+arguments don't apply to MikroTik routers and are cleared when such a host is saved.
 
 ## Offsite target settings
 
@@ -150,6 +156,17 @@ rsync -aH --numeric-ids --relative --itemize-changes [-A -X] [--delete --exclude
       /data/hosts/HOST/SNAPSHOT/./PATH USER@TARGET:TARGET_DIR/
 ```
 
+A MikroTik router backup, each over its own SSH connection with the backup key, then the binary file over
+SFTP:
+
+```sh
+ssh … USER@ROUTER '/export terse show-sensitive'      # without show-sensitive if secrets are off
+ssh … USER@ROUTER '/system resource print'
+ssh … USER@ROUTER '/system routerboard print'
+ssh … USER@ROUTER '/file print terse where name="FILE"' # only with a binary backup file
+scp -q -S ssh -i /config/ssh/id_ed25519 -P PORT … USER@ROUTER:FILE /data/hosts/HOST/STAMP.partial/
+```
+
 An offsite upload, per host, in the snapshot directory:
 
 ```sh
@@ -190,5 +207,6 @@ on each restic command.
 |---|---|
 | `/healthz` | `{"ok": true}` without login, for health checks |
 | `/login`, `/logout` | the session login |
+| `/setup/backupkrake.pub` | the backup key's public half as a file, for RouterOS's `/user ssh-keys import` (needs a login) |
 
 Everything else needs a login. There is no API beyond the web UI.

@@ -28,6 +28,9 @@ came up empty, or a renamed or deleted directory.
 - Hosts whose previous snapshot is tiny (under 100 files or 10 MiB) are skipped, because small changes
   there are large percentages.
 - Set the threshold under **Warn when files or data drop by** (0 = off).
+- **MikroTik routers** are far below that size, so their export gets its own check instead: it must
+  contain configuration lines, and the same threshold applies to its number of lines (if the previous
+  export had at least 20).
 
 ## Content check against the client
 
@@ -37,6 +40,9 @@ or on the client, and it would be backed up wrong forever, or not at all.
 
 The content check runs `rsync --dry-run --checksum` from the client into the latest snapshot. It reads
 **every file on both sides** and compares their checksums. Nothing is written.
+
+MikroTik routers have no rsync, so the check isn't available for them: **Verify against client** is
+hidden, and scheduled checks skip them.
 
 - Files whose content differs although size and modification time are the same **fail** the check. They
   are listed in the run summary and log. The check can't tell which side is wrong, so compare such files

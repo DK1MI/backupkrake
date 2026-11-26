@@ -40,7 +40,7 @@ a copy hidden away offsite. The clients don't have to do anything; the octopus d
 
 | Area | What you get |
 |---|---|
-| Hosts | Whole systems as `root`, or just your home folder on machines where you aren't root |
+| Hosts | Whole systems as `root`, just your home folder on machines where you aren't root, or MikroTik routers (configuration export and binary backup) |
 | Scheduling | Cron schedules, backup windows (e.g. `22:00-06:00`), bandwidth limits, retries for laptops that are switched off |
 | Consistency | Pre/post commands with presets for PostgreSQL, MySQL/MariaDB, SQLite and Docker |
 | Retention | Last *N* plus daily/weekly/monthly snapshots; pinned snapshots with notes |

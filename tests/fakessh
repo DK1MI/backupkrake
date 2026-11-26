@@ -5,11 +5,14 @@
 #   restore key -> $FAKESSH_FORCED_RESTORE  (unset = key not authorized)
 #   $FAKESSH_HOME -> directory the remote side starts in (like a login home)
 #   $FAKESSH_OFFLINE -> while this file exists, fail like an unreachable host
+# `ssh -s ... sftp` (scp's SFTP mode) runs a local sftp-server in $FAKESSH_HOME, as sshd would.
 key=""
+subsystem=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -i) key="$2"; shift 2 ;;
     -p|-o|-l) shift 2 ;;
+    -s) subsystem=1; shift ;;
     -*) shift ;;
     *) break ;;
   esac
@@ -22,6 +25,13 @@ if [ -n "$FAKESSH_OFFLINE" ] && [ -e "$FAKESSH_OFFLINE" ]; then
 fi
 # Real ssh starts the remote command in the user's home directory.
 if [ -n "$FAKESSH_HOME" ]; then cd "$FAKESSH_HOME" || exit 1; fi
+if [ -n "$subsystem" ] && [ "$1" = "sftp" ]; then
+  for server in "$FAKESSH_SFTP_SERVER" /usr/lib/openssh/sftp-server /usr/lib/ssh/sftp-server /usr/libexec/sftp-server; do
+    if [ -n "$server" ] && [ -x "$server" ]; then exec "$server"; fi
+  done
+  echo "fakessh: no sftp-server found" >&2
+  exit 1
+fi
 case "$key" in
   *_restore)
     if [ -z "$FAKESSH_FORCED_RESTORE" ]; then

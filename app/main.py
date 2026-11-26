@@ -18,7 +18,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import (backup, browse, config, db, notify, offsite, presets, restore, runner, scheduler, search,
-               sshkeys, usage, verify, windows)
+               routeros, sshkeys, usage, verify, windows)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("backupkrake")
@@ -239,6 +239,7 @@ DEFAULT_HOST = {
     "pre_cmd": "", "post_cmd": "", "extra_args": "",
     "keep_last": 3, "keep_daily": 7, "keep_weekly": 4, "keep_monthly": 12,
     "max_age_days": None, "bwlimit": "", "backup_window": "", "scope": "system", "retry_minutes": 0,
+    "ros_show_sensitive": 1, "ros_backup_file": "",
 }
 
 # Non-root account on a shared system: paths are relative to the user's home folder.
@@ -249,10 +250,11 @@ HOME_DEFAULTS = {
     "excludes": "/.cache/\n/.local/share/Trash/\n/.Trash/\n/.backupkrake-restore/\n"
                 "/.local/share/containers/\n/.local/share/docker/\n*.swp",
 }
-SCOPE_PRESETS = {
-    "system": {k: DEFAULT_HOST[k] for k in ("user", "paths", "excludes", "acls_xattrs")},
-    "home": {k: HOME_DEFAULTS[k] for k in ("user", "paths", "excludes", "acls_xattrs")},
-}
+# MikroTik router: a read-only RouterOS user; paths, excludes and rsync options don't apply.
+ROUTEROS_DEFAULTS = {"user": "backupkrake", "scope": "routeros", "acls_xattrs": 0, "paths": "", "excludes": ""}
+SCOPES = {"system": {}, "home": HOME_DEFAULTS, "routeros": ROUTEROS_DEFAULTS}
+SCOPE_PRESETS = {scope: {k: {**DEFAULT_HOST, **over}[k] for k in ("user", "paths", "excludes", "acls_xattrs")}
+                 for scope, over in SCOPES.items()}
 
 BWLIMIT_RE = re.compile(r"^\d+(\.\d+)?[KMGkmg]?$")
 
@@ -265,7 +267,18 @@ def parse_host_form(form) -> tuple[dict, list[str]]:
         data[f] = str(form.get(f, "")).replace("\r\n", "\n").strip()
     for f in ("enabled", "one_file_system", "acls_xattrs"):
         data[f] = 1 if form.get(f) else 0
-    data["scope"] = "home" if form.get("scope") == "home" else "system"
+    data["scope"] = str(form.get("scope")) if form.get("scope") in SCOPES else "system"
+    data["ros_show_sensitive"] = 1 if form.get("ros_show_sensitive") else 0
+    data["ros_backup_file"] = str(form.get("ros_backup_file", "")).strip()
+    if data["scope"] == "routeros":
+        # Not used for routers; cleared so nothing stale is shown or run if this changes.
+        data.update(paths="", excludes="", pre_cmd="", post_cmd="", extra_args="", bwlimit="",
+                    acls_xattrs=0, one_file_system=0)
+        if data["ros_backup_file"] and not routeros.BACKUP_FILE_RE.match(data["ros_backup_file"]):
+            errors.append("Binary backup file must be a file name on the router ending in .backup, "
+                          "e.g. backupkrake.backup")
+    else:
+        data["ros_backup_file"] = ""
     for f, lo, hi in (("port", 1, 65535), ("keep_last", 1, 1000), ("keep_daily", 0, 1000),
                       ("keep_weekly", 0, 1000), ("keep_monthly", 0, 1000), ("retry_minutes", 0, 1440)):
         try:
@@ -293,7 +306,9 @@ def parse_host_form(form) -> tuple[dict, list[str]]:
     if not data["user"] or not data["user"].replace("-", "").replace("_", "").replace(".", "").isalnum():
         errors.append("Invalid SSH user")
     paths = backup.lines(data["paths"])
-    if not paths:
+    if data["scope"] == "routeros":
+        pass
+    elif not paths:
         errors.append("At least one path is required")
     elif data["scope"] == "system" and any(not p.startswith("/") for p in paths):
         errors.append("Paths must be absolute (start with /)")
@@ -329,12 +344,14 @@ def _host_form(request: Request, host: dict, is_new: bool, errors: list[str]) ->
             for scope in ("system", "home")}
     return render(request, "host_form.html", host=host, is_new=is_new, errors=errors,
                   keys=keys, presets=SCOPE_PRESETS,
+                  ros_setup=routeros.setup_commands(host.get("user") if host.get("scope") == "routeros" else ""),
+                  ros_scheduler=routeros.scheduler_command(host.get("ros_backup_file") or ""),
                   dump_presets={s: presets.presets(s) for s in ("system", "home")})
 
 
 @app.get("/hosts/new", response_class=HTMLResponse)
 async def host_new(request: Request, scope: str = "system"):
-    host = {**DEFAULT_HOST, **(HOME_DEFAULTS if scope == "home" else {})}
+    host = {**DEFAULT_HOST, **SCOPES.get(scope, {})}
     return _host_form(request, host, True, [])
 
 
@@ -391,6 +408,8 @@ async def host_update(request: Request, host_id: int):
     data, errors = parse_host_form(await request.form())
     if data["name"] != old["name"]:
         errors.append("The name cannot be changed (it is the snapshot directory name)")
+    if (old.get("scope") == "routeros") != (data["scope"] == "routeros"):
+        errors.append("A host can't be switched to or from MikroTik router; add a new host instead")
     if errors:
         return _host_form(request, {**data, "id": host_id}, False, errors)
     db.update_host(host_id, data)
@@ -434,6 +453,9 @@ async def host_backup(request: Request, host_id: int):
 @app.post("/hosts/{host_id}/verify")
 async def host_verify(request: Request, host_id: int):
     host = host_or_404(host_id)
+    if routeros.is_routeros(host):
+        flash(request, "The content check needs rsync on the client, which RouterOS doesn't have", "error")
+        return redirect(f"/hosts/{host_id}")
     if not backup.latest_snapshot(host["name"]):
         flash(request, "There is no snapshot to compare with yet", "error")
         return redirect(f"/hosts/{host_id}")
@@ -449,9 +471,12 @@ async def host_verify(request: Request, host_id: int):
 @app.post("/hosts/{host_id}/test", response_class=HTMLResponse)
 async def host_test(request: Request, host_id: int):
     host = host_or_404(host_id)
-    (ok, output), (restore_ok, restore_output) = await asyncio.gather(
-        backup.test_connection(host), restore.test_access(host)
-    )
+    if routeros.is_routeros(host):
+        (ok, output), (restore_ok, restore_output) = await backup.test_connection(host), (False, "")
+    else:
+        (ok, output), (restore_ok, restore_output) = await asyncio.gather(
+            backup.test_connection(host), restore.test_access(host)
+        )
     return render(request, "test_result.html", host=host, ok=ok, output=output,
                   hint=None if ok else backup.rsync_hint(output),
                   restore_ok=restore_ok, restore_output=restore_output,
@@ -570,12 +595,16 @@ def _restore_form(request: Request, host: dict, snap: str, rel: str, form: dict 
         raise HTTPException(400, str(e)) from None
     except FileNotFoundError:
         raise HTTPException(404, "path not found") from None
+    if routeros.is_routeros(host):
+        raise HTTPException(400, "RouterOS snapshots can't be pushed back; download the files instead "
+                                 "and import them on the router (see the manual)")
     form = form or {"target_host_id": host["id"], "mode": "staging", "custom_dir": "",
                     "delete": False, "keep_backups": True}
     parts = browse.clean_rel(rel)
     return render(
         request, "restore.html", host=host, snap=snap, rel="/".join(parts), parts=parts,
-        is_dir=target.is_dir(), hosts=db.list_hosts(), form=form, errors=errors or [],
+        is_dir=target.is_dir(), hosts=[h for h in db.list_hosts() if not routeros.is_routeros(h)],
+        form=form, errors=errors or [],
         staging=restore.staging_dir(host["name"], snap),
         home_staging=restore.staging_dir(host["name"], snap, {"scope": "home"}),
         restore_lines={sc: sshkeys.restore_authorized_keys_line(sc) for sc in ("system", "home")},
@@ -603,6 +632,8 @@ async def restore_submit(request: Request, host_id: int, snap: str, path: str = 
     target = db.get_host(form["target_host_id"])
     if not target:
         errors.append("Unknown target host")
+    elif routeros.is_routeros(source) or routeros.is_routeros(target):
+        errors.append("Restores to or from a RouterOS host aren't supported; download the files instead")
     elif not dry_run and form["mode"] == "original" and not f.get("confirm"):
         errors.append("Tick the confirmation box to overwrite files in their original location")
     params = None
@@ -995,6 +1026,13 @@ async def notifications_test(request: Request):
 
 
 # --- setup -----------------------------------------------------------------
+
+@app.get("/setup/backupkrake.pub")
+async def setup_pubkey(request: Request):
+    """The backup key as a file, for RouterOS's `/user ssh-keys import`."""
+    return Response(sshkeys.public_key() + "\n", media_type="text/plain",
+                    headers={"Content-Disposition": 'attachment; filename="backupkrake.pub"'})
+
 
 @app.get("/setup", response_class=HTMLResponse)
 async def setup_page(request: Request):

@@ -347,7 +347,8 @@ async def run_content_check(host_id: int, trigger: str = "manual") -> int | None
 
 async def run_all_content_checks(trigger: str = "schedule") -> None:
     """Scheduled job: check every host that has a snapshot (parallelism limited as for backups)."""
-    hosts = [h for h in db.list_hosts() if backup.latest_snapshot(h["name"])]
+    # RouterOS hosts have no rsync, so there is nothing to compare against.
+    hosts = [h for h in db.list_hosts() if h.get("scope") != "routeros" and backup.latest_snapshot(h["name"])]
     await asyncio.gather(*(run_content_check(h["id"], trigger) for h in hosts))
 
 

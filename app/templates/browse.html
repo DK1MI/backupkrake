@@ -22,7 +22,7 @@
   {% if entries is not none %}
   <span class="path-actions">
     <a class="button small" href="/hosts/{{ host.id }}/download/{{ snap }}?path={{ rel|urlencode }}">Download folder (.tar.gz)</a>
-    <a class="button small primary" href="/hosts/{{ host.id }}/restore/{{ snap }}?path={{ rel|urlencode }}">Restore {{ 'this folder' if rel else 'entire snapshot' }}…</a>
+    {% if host.scope != 'routeros' %}<a class="button small primary" href="/hosts/{{ host.id }}/restore/{{ snap }}?path={{ rel|urlencode }}">Restore {{ 'this folder' if rel else 'entire snapshot' }}…</a>{% endif %}
   </span>
   {% endif %}
 </nav>
@@ -38,7 +38,7 @@
   </table>
   {% if file.kind == 'file' %}
   <p class="buttons"><a class="button primary" href="/hosts/{{ host.id }}/download/{{ snap }}?path={{ rel|urlencode }}">Download</a>
-    <a class="button" href="/hosts/{{ host.id }}/restore/{{ snap }}?path={{ rel|urlencode }}">Restore to client…</a></p>
+    {% if host.scope != 'routeros' %}<a class="button" href="/hosts/{{ host.id }}/restore/{{ snap }}?path={{ rel|urlencode }}">Restore to client…</a>{% endif %}</p>
   {% endif %}
 </div>
 {% else %}
@@ -68,7 +68,7 @@
       <td class="actions">
         {% if e.kind in ('file', 'dir') %}
         <a class="button small" href="/hosts/{{ host.id }}/download/{{ snap }}?path={{ epath|urlencode }}">{{ 'Download' if e.kind == 'file' else '.tar.gz' }}</a>
-        <a class="button small" href="/hosts/{{ host.id }}/restore/{{ snap }}?path={{ epath|urlencode }}">Restore…</a>
+        {% if host.scope != 'routeros' %}<a class="button small" href="/hosts/{{ host.id }}/restore/{{ snap }}?path={{ epath|urlencode }}">Restore…</a>{% endif %}
         {% endif %}
       </td>
     </tr>

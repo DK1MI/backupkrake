@@ -6,7 +6,7 @@
   <div>
     <div class="crumbs"><a href="/">Hosts</a> /</div>
     <h1>{{ host.name }}</h1>
-    <div class="sub">{% if host.scope == 'home' %}<span class="tag">home folder</span> {% endif %}{{ host.user }}@{{ host.address }}{% if host.port != 22 %}:{{ host.port }}{% endif %}
+    <div class="sub">{% if host.scope == 'home' %}<span class="tag">home folder</span> {% elif host.scope == 'routeros' %}<span class="tag">MikroTik</span> {% endif %}{{ host.user }}@{{ host.address }}{% if host.port != 22 %}:{{ host.port }}{% endif %}
       · {% if host.enabled and host.schedule %}<code>{{ host.schedule }}</code>, next {{ next|dt }}{% else %}manual only{% endif %}{% if next_retry %} · <strong>retry at {{ next_retry|dt }}</strong> (host was unreachable){% endif %}
       {% if host.backup_window %} · window {{ host.backup_window }}{% endif %}
       {% if host.bwlimit and host.bwlimit != '0' %} · max {{ host.bwlimit }}/s{% endif %}
@@ -19,7 +19,7 @@
     <form method="post" action="/hosts/{{ host.id }}/backup"><button class="primary" {% if running %}disabled{% endif %}>{{ 'Running…' if running else 'Back up now' }}</button></form>
     {% endif %}
     <form method="post" action="/hosts/{{ host.id }}/test"><button>Test connection</button></form>
-    {% if snapshots and not current %}
+    {% if snapshots and not current and host.scope != 'routeros' %}
     <form method="post" action="/hosts/{{ host.id }}/verify" data-confirm="Compare the latest snapshot with {{ host.name }}? This reads every file on the client and on this server, so it takes about as long as a full backup.">
       <button title="Reads every file on both sides and reports files whose content differs although size and modification time are the same (silent corruption).">Verify against client</button></form>
     {% endif %}
@@ -58,7 +58,7 @@
       <td class="actions">
         <a class="button small" href="/hosts/{{ host.id }}/browse/{{ s.name }}">Browse</a>
         <a class="button small" href="/hosts/{{ host.id }}/download/{{ s.name }}">.tar.gz</a>
-        <a class="button small" href="/hosts/{{ host.id }}/restore/{{ s.name }}">Restore…</a>
+        {% if host.scope != 'routeros' %}<a class="button small" href="/hosts/{{ host.id }}/restore/{{ s.name }}">Restore…</a>{% endif %}
         <button type="button" class="small" data-snap-meta="/hosts/{{ host.id }}/snapshots/{{ s.name }}/meta"
                 data-snap="{{ s.name|snap }}" data-note="{{ s.note }}" data-pinned="{{ 1 if s.pinned else 0 }}">{{ 'Unpin / note' if s.pinned else 'Pin / note' }}</button>
         {% if not s.pinned %}

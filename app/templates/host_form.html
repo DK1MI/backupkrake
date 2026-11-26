@@ -23,6 +23,11 @@
         <span><strong>Home folder only</strong><br>
         <small>Connect as a normal user and back up that user's home folder, e.g. on a shared Unix system where you aren't root.</small></span>
       </label>
+      <label class="choice">
+        <input type="radio" name="scope" value="routeros" {% if host.scope == 'routeros' %}checked{% endif %}>
+        <span><strong>MikroTik router</strong><br>
+        <small>RouterOS 7: save the configuration export and, optionally, a binary backup file that the router creates. Connects as a read-only RouterOS user.</small></span>
+      </label>
     </div>
     {% if not is_new %}<p class="note">Changing this later makes the next backup a full copy (the snapshot layout changes).</p>{% endif %}
   </fieldset>
@@ -52,13 +57,39 @@
       <p class="sub">No <code>rrsync</code> on that system? It's a small Python script: copy it to e.g. <code>~/bin/rrsync</code> and use the full path in <code>command="…"</code>. Without Python, use the plain key (<a href="/setup">Setup</a>); it then has the same rights as the account.</p>
       <p class="sub">For restores to this host, also add: <code class="copyable">{{ keys.home.restore }}</code></p>
     </details>
+    <details class="hint scope-routeros" {% if is_new %}open{% endif %}>
+      <summary>Router setup: a read-only user for Backupkrake</summary>
+      <p>Save the server's key as a file (<a href="/setup/backupkrake.pub">download <code>backupkrake.pub</code></a>) and upload it to the router, e.g. in Winbox under <em>Files</em>. Then run in the RouterOS terminal (use the SSH user from above):</p>
+      <pre class="copy">{{ ros_setup }}</pre>
+      <p>The group has no <code>write</code> policy, so the user can read the whole configuration (<code>sensitive</code>: including secrets) and download files (<code>ftp</code>), but can't change anything. <code>address=</code> only allows logins from this server. SSH must be reachable from here (<code>/ip service</code> and the firewall's input chain).</p>
+    </details>
   </fieldset>
 
-  <fieldset class="card">
+  <fieldset class="card scope-routeros">
+    <legend>What to back up</legend>
+    <p>Each backup saves the configuration as <code>export.rsc</code> (<code>/export terse</code>) and the RouterOS version and hardware as <code>system.txt</code>.</p>
+    <div class="checks">
+      <label><input type="checkbox" name="ros_show_sensitive" value="1" {% if host.ros_show_sensitive %}checked{% endif %}> Include secrets (passwords, private keys)</label>
+    </div>
+    <small>Exports with <code>show-sensitive</code>, so WireGuard and IPsec keys, Wi-Fi and PPPoE passwords are in the snapshot and its offsite copies. Without them, a restored router needs all secrets entered again.</small>
+    <div class="grid">
+      <label>Binary backup file
+        <input name="ros_backup_file" value="{{ host.ros_backup_file }}" placeholder="none, e.g. backupkrake.backup">
+        <small>Optional. A <code>.backup</code> file also holds users and certificate keys, but restores only to the same model. The router creates it with its own scheduler; Backupkrake downloads it and warns when it's missing or older than two days. Empty = export only.</small>
+      </label>
+    </div>
+    <details class="hint">
+      <summary>Router scheduler for the binary backup file</summary>
+      <pre class="copy">{{ ros_scheduler }}</pre>
+      <p>Set the time before this host's backup schedule. The password encrypts the file; keep it somewhere else, you need it for the restore.</p>
+    </details>
+  </fieldset>
+
+  <fieldset class="card not-routeros">
     <legend>What to back up</legend>
     <div class="grid two">
       <label>Paths
-        <textarea name="paths" rows="8" required>{{ host.paths }}</textarea>
+        <textarea name="paths" rows="8">{{ host.paths }}</textarea>
         <small class="scope-system">one absolute path per line</small>
         <small class="scope-home">relative to the home folder, one per line; <code>.</code> = the whole home folder</small>
       </label>
@@ -88,7 +119,7 @@
         <input name="backup_window" value="{{ host.backup_window }}" placeholder="any time, e.g. 22:00-06:00">
         <small>Scheduled backups only start inside this window and are stopped when it ends (they resume next time). Several ranges: <code>01:00-05:00, 13:00-14:00</code>. “Back up now” ignores it.</small>
       </label>
-      <label>Bandwidth limit
+      <label class="not-routeros">Bandwidth limit
         <input name="bwlimit" value="{{ host.bwlimit }}" placeholder="unlimited, e.g. 20M">
         <small>Per second: <code>20M</code> = 20 MiB/s, <code>500K</code> or <code>500</code> = 500 KiB/s. Also used for restores to this host.</small>
       </label>
@@ -117,7 +148,7 @@
     <small>Unchanged files are hardlinked between snapshots, so extra snapshots mostly cost the size of what changed.</small>
   </fieldset>
 
-  <details class="card advanced" {% if host.pre_cmd or host.post_cmd or host.extra_args %}open{% endif %}>
+  <details class="card advanced not-routeros" {% if host.pre_cmd or host.post_cmd or host.extra_args %}open{% endif %}>
     <summary>Advanced</summary>
     <div class="grid">
       <label>Database and container presets
@@ -163,8 +194,10 @@
   const presets = {{ presets|tojson }};
   const form = document.getElementById("host-form");
   const field = (n) => form.elements[n];
+  let current = (form.querySelector("input[name=scope]:checked") || {}).value || "system";
   form.querySelectorAll("input[name=scope]").forEach((radio) => radio.addEventListener("change", () => {
-    const to = presets[radio.value], from = presets[radio.value === "home" ? "system" : "home"];
+    const to = presets[radio.value], from = presets[current];
+    current = radio.value;
     for (const name of ["user", "paths", "excludes"]) {
       const el = field(name);
       if (el.value.trim() === String(from[name]).trim() || el.value.trim() === "") el.value = to[name];

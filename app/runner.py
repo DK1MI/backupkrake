@@ -171,6 +171,33 @@ class RunContext:
                 raise Cancelled()
         return rc, list(lines)
 
+    async def capture(self, argv: list[str], timeout: float = 300) -> tuple[int, bytes, str]:
+        """Run a command and return (exit code, stdout, stderr). Unlike exec(), stdout is not
+        logged (it may hold secrets, e.g. a RouterOS export); stderr is. Cancel/stop works."""
+        if self.cancelled:
+            raise Cancelled()
+        self.log("$ " + shlex.join(argv))
+        proc = await asyncio.create_subprocess_exec(
+            *argv, stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )
+        self.proc = proc
+        try:
+            out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.wait()
+            out, err = b"", f"timed out after {timeout:.0f}s".encode()
+        finally:
+            self.proc = None
+        text = err.decode("utf-8", errors="replace")
+        for line in text.splitlines():
+            if line.strip():
+                self.log(line)
+        if self.cancelled:
+            raise Cancelled()
+        return proc.returncode if proc.returncode is not None else 255, out, text
+
 
 def cancel(run_id: int) -> bool:
     ctx = _contexts.get(run_id)

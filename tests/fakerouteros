@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Test stand-in for a MikroTik router's SSH exec: answers the few RouterOS commands Backupkrake
+sends. Used as FAKESSH_FORCED; the command arrives in $SSH_ORIGINAL_COMMAND. Files ("the router's
+file system", including export.rsc with the configuration) live in $FAKESSH_HOME.
+  $FAKEROS_EXPORT_ERROR -> /export prints this RouterOS error instead (exit code 0, like RouterOS)
+"""
+import os
+import random
+import sys
+from datetime import datetime
+from pathlib import Path
+
+cmd = os.environ.get("SSH_ORIGINAL_COMMAND", "").strip()
+home = Path(os.environ.get("FAKESSH_HOME", "."))
+
+
+def out(text: str) -> None:
+    sys.stdout.write(text.replace("\n", "\r\n"))  # RouterOS answers with CRLF
+
+
+if cmd == "/system identity print":
+    out("  name: fakerouter\n")
+elif cmd in ("/export terse", "/export terse show-sensitive"):
+    if err := os.environ.get("FAKEROS_EXPORT_ERROR"):
+        out(err + "\n")
+        sys.exit(0)
+    lines = (home / "export.rsc").read_text().splitlines()
+    if not cmd.endswith("show-sensitive"):
+        lines = [ln for ln in lines if "private-key=" not in ln]
+    out(f"# {datetime.now():%Y-%m-%d %H:%M:%S} by RouterOS 7.25\n# software id = TEST-1234\n"
+        + "\n".join(lines) + "\n")
+elif cmd == "/system resource print":
+    out(f"                   uptime: {random.randint(1, 10**6)}s\n                  version: 7.25 (stable)\n"
+        f"              free-memory: {random.randint(1, 10**6)}KiB\n        architecture-name: arm64\n"
+        "               board-name: L009UiGS\n                 platform: MikroTik\n")
+elif cmd == "/system routerboard print":
+    out("       routerboard: yes\n             model: L009UiGS\n     serial-number: TEST123\n"
+        "  current-firmware: 7.25\n")
+elif cmd.startswith('/file print terse where name="') and cmd.endswith('"'):
+    name = cmd[len('/file print terse where name="'):-1]
+    f = home / name
+    if f.is_file():
+        t = datetime.fromtimestamp(f.stat().st_mtime)
+        out(f" 0 name={name} type=backup size={f.stat().st_size} last-modified={t:%Y-%m-%d %H:%M:%S}\n")
+else:
+    out(f"bad command name {cmd.split()[0] if cmd else ''} (line 1 column 2)\n")

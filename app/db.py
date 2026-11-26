@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS hosts (
     address         TEXT NOT NULL,
     port            INTEGER NOT NULL DEFAULT 22,
     user            TEXT NOT NULL DEFAULT 'root',
-    scope           TEXT NOT NULL DEFAULT 'system', -- system (root, absolute paths) | home (paths relative to the user's home)
+    scope           TEXT NOT NULL DEFAULT 'system', -- system (root, absolute paths) | home (paths relative to the user's home) | routeros (MikroTik)
     paths           TEXT NOT NULL,
     excludes        TEXT NOT NULL DEFAULT '',
     schedule        TEXT NOT NULL DEFAULT '',
@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS hosts (
     bwlimit         TEXT NOT NULL DEFAULT '', -- rsync --bwlimit value, e.g. 20M; '' = unlimited
     backup_window   TEXT NOT NULL DEFAULT '', -- e.g. 22:00-06:00; '' = any time
     retry_minutes   INTEGER NOT NULL DEFAULT 0, -- retry an unreachable host every N min; 0 = off
+    ros_show_sensitive INTEGER NOT NULL DEFAULT 1, -- routeros: /export show-sensitive (passwords, private keys)
+    ros_backup_file TEXT NOT NULL DEFAULT '',  -- routeros: binary .backup file the router creates; '' = export only
     created         TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS runs (
@@ -71,7 +73,7 @@ HOST_FIELDS = [
     "name", "address", "port", "user", "scope", "paths", "excludes", "schedule", "enabled",
     "one_file_system", "acls_xattrs", "pre_cmd", "post_cmd", "extra_args",
     "keep_last", "keep_daily", "keep_weekly", "keep_monthly", "max_age_days",
-    "bwlimit", "backup_window", "retry_minutes",
+    "bwlimit", "backup_window", "retry_minutes", "ros_show_sensitive", "ros_backup_file",
 ]
 
 # Columns added after the first release: (table, column, definition)
@@ -81,6 +83,8 @@ MIGRATIONS = [
     ("hosts", "backup_window", "TEXT NOT NULL DEFAULT ''"),
     ("hosts", "scope", "TEXT NOT NULL DEFAULT 'system'"),
     ("hosts", "retry_minutes", "INTEGER NOT NULL DEFAULT 0"),
+    ("hosts", "ros_show_sensitive", "INTEGER NOT NULL DEFAULT 1"),
+    ("hosts", "ros_backup_file", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 _conn: sqlite3.Connection | None = None

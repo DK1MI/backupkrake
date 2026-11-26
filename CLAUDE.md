@@ -15,6 +15,7 @@ purpose**, because storing the clients' uid/gid needs it.
 |---|---|
 | `app/main.py` | All routes, form parsing/validation, login (single admin, session cookie), template filters |
 | `app/backup.py` | rsync pull into `hosts/<name>/<YYYY-MM-DD_HHMMSS>.partial` → rename; `--link-dest` hardlinks; retention; path probing; `rsync_hint()` error explanations; backup-window watchdog |
+| `app/routeros.py` | MikroTik hosts (scope `routeros`): `/export` over SSH exec, `system.txt` facts, optional `.backup` download via scp/SFTP with an age check, hardlinking of unchanged files, export sanity check |
 | `app/restore.py` | Push-restore with the separate restore key; staging/original/custom targets; dry runs |
 | `app/offsite.py` | Offsite *targets* (list in setting `offsite_targets`, migrated from the old single `offsite` setting); restic upload of the selected hosts' latest snapshots + `/config` export; init/check/unlock/restore; one lock per target |
 | `app/verify.py` | Plausibility check after each backup (pure `plausibility()`, called from `backup._transfer`); content check against the client (`verify` run: dry-run `rsync --checksum` into the latest snapshot, `ItemCounter` parses itemize lines); offsite restore test (`restic check --read-data-subset` + `restic dump` of random files, SHA-256 against the local snapshot) |
@@ -43,6 +44,19 @@ purpose**, because storing the clients' uid/gid needs it.
   user and use paths relative to `$HOME`; their key line is `rrsync -ro .`, which works because ssh runs
   forced commands in `$HOME`. Relative paths also work with an unrestricted key. Home-scope restores go
   to `~/.backupkrake-restore/…`, or `.` for the original location.
+- **RouterOS hosts** (`scope == "routeros"`) skip rsync entirely: `backup._do_backup` branches to
+  `_do_routeros_backup`, which shares `_finalize()` (rename, `latest`, retention, plausibility) with the
+  rsync path. There are no forced commands on RouterOS; read-only comes from the router user's group
+  (`ssh,read,sensitive,ftp`, no `write`). Rules:
+  - The export may contain secrets, so it's read with `RunContext.capture()` (stdout not logged), never
+    `exec()`. The connection test uses `/export terse` without `show-sensitive`.
+  - RouterOS exits 0 on command errors; `routeros.error_line()` detects them from the output.
+  - The first export line (timestamp) is dropped, so unchanged configs give identical files, which are
+    hard-linked to the previous snapshot. `system.txt` keeps only stable keys (no uptime).
+  - The binary `.backup` is created by the router's scheduler, not by Backupkrake (that would need
+    `write`); a missing or > 2 days old file makes the run a `warning`.
+  - Restores, the content check, pre/post commands and rsync options don't apply; the form clears them,
+    the routes refuse them, and a host can't be switched to or from `routeros`.
 - **rrsync quirks:**
   - It aborts the whole transfer if any source path is missing, so `probe_paths()` checks each path
     first and skips missing ones (noted in the summary, not a warning).
@@ -116,6 +130,10 @@ python -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
   - `FAKESSH_FORCED`: emulates the backup key's forced command, e.g. `rrsync -ro <dir>`
   - `FAKESSH_FORCED_RESTORE`: the restore key's forced command; unset means "not authorized"
   - `FAKESSH_HOME`: directory the remote side starts in, like a login home
+  - `ssh -s … sftp` (scp's SFTP mode) runs a local `sftp-server` in `FAKESSH_HOME`
+- `tests/fakerouteros` is a fake RouterOS for `FAKESSH_FORCED`: it answers the commands Backupkrake sends
+  (CRLF output, like RouterOS), serves `export.rsc` from `FAKESSH_HOME`, and `FAKEROS_EXPORT_ERROR` makes
+  `/export` print an error with exit code 0.
 - `conftest.py` points all paths at a temp dir and disables the scheduler. `TestClient` closes the DB
   on exit; an autouse fixture reopens it.
 - Notification tests use a local HTTP server (`Recorder`) instead of ntfy/Pushover.

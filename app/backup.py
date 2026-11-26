@@ -14,7 +14,7 @@ import stat
 from datetime import datetime
 from pathlib import Path
 
-from . import config, db, progress, retention, runner, sshkeys, verify, windows
+from . import config, db, progress, retention, routeros, runner, sshkeys, verify, windows
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
 SNAP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{6}$")
@@ -171,6 +171,8 @@ class HostUnreachable(Exception):
 async def check_reachable(host: dict) -> str | None:
     """None if the host answers, else the ssh error line. Lists the first configured
     path with rsync, so it works with the rrsync-restricted key too."""
+    if routeros.is_routeros(host):
+        return await routeros.check_reachable(host, OFFLINE_PATTERNS)
     paths = lines(host["paths"])
     if not paths:
         return None
@@ -374,18 +376,26 @@ def _unreachable(host: dict, ctx: runner.RunContext, trigger: str, error: str) -
                               "or the end of the backup window", stats=stats)
 
 
-async def _do_backup(host: dict, ctx: runner.RunContext) -> None:
-    name = host["name"]
-    hdir = host_dir(name)
-    hdir.mkdir(parents=True, exist_ok=True)
-    if not lines(host["paths"]):
-        ctx.finish("failed", "no paths configured")
-        return
-
+async def _new_stamp(hdir: Path) -> str:
     stamp = datetime.now().strftime(config.SNAPSHOT_FMT)
     while (hdir / stamp).exists():  # two runs in the same second
         await asyncio.sleep(1)
         stamp = datetime.now().strftime(config.SNAPSHOT_FMT)
+    return stamp
+
+
+async def _do_backup(host: dict, ctx: runner.RunContext) -> None:
+    name = host["name"]
+    hdir = host_dir(name)
+    hdir.mkdir(parents=True, exist_ok=True)
+    if routeros.is_routeros(host):
+        await _do_routeros_backup(host, ctx, hdir)
+        return
+    if not lines(host["paths"]):
+        ctx.finish("failed", "no paths configured")
+        return
+
+    stamp = await _new_stamp(hdir)
 
     prev = latest_snapshot(name)
     link_dest = (hdir / prev).resolve() if prev else None
@@ -449,29 +459,70 @@ async def _transfer(
         msg = f"rsync exit code {rc}: {hint}" if hint else f"rsync exit code {rc} (partial data kept for resume)"
         return "failed", [msg], {"stats": stats}
 
-    partial.rename(hdir / stamp)
-    _update_latest(host["name"])
-    removed = apply_retention(host, ctx)
-
-    status, notes = "success", []
-    issue = verify.plausibility(stats, (prev_ok or {}).get("stats"), float(verify.get_settings()["drop_pct"] or 0))
-    if issue:
-        status = "warning"
-        notes.append(issue)
-        stats["plausibility"] = issue
-        ctx.log(f"plausibility check: {issue}")
+    status, notes = _finalize(host, ctx, hdir, partial, stamp, stats, (prev_ok or {}).get("stats"))
     if rc in WARNING_CODES:
         status = "warning"
         notes.append("some files vanished" if rc == 24 else "some files could not be read")
     if missing:
         notes.append(f"missing on client: {', '.join(missing)}")
+    return status, notes, {"snapshot": stamp, "stats": stats}
+
+
+def _finalize(host: dict, ctx: runner.RunContext, hdir: Path, partial: Path, stamp: str, stats: dict,
+              prev_stats: dict | None, issue: str | None = None) -> tuple[str, list[str]]:
+    """Turn the .partial dir into the new snapshot, apply retention and the plausibility
+    check. Returns (status, summary notes); ``issue`` is a problem the caller already found."""
+    partial.rename(hdir / stamp)
+    _update_latest(host["name"])
+    removed = apply_retention(host, ctx)
+    status, notes = "success", []
+    issue = issue or verify.plausibility(stats, prev_stats, float(verify.get_settings()["drop_pct"] or 0))
+    if issue:
+        status = "warning"
+        notes.append(issue)
+        stats["plausibility"] = issue
+        ctx.log(f"plausibility check: {issue}")
     if removed:
         notes.append(f"pruned {len(removed)}")
-    return status, notes, {"snapshot": stamp, "stats": stats}
+    return status, notes
+
+
+async def _do_routeros_backup(host: dict, ctx: runner.RunContext, hdir: Path) -> None:
+    """Export (+ optional binary backup file) of a MikroTik router; see app/routeros.py."""
+    name = host["name"]
+    stamp = await _new_stamp(hdir)
+    prev = latest_snapshot(name)
+    prev_dir = (hdir / prev).resolve() if prev else None
+    ctx.log(f"backup of RouterOS host {name} ({host['user']}@{host['address']}:{host['port']}) -> {stamp}")
+    ctx.log(f"previous snapshot: {prev or 'none'}")
+    if offline := await check_reachable(host):
+        raise HostUnreachable(offline)
+
+    partial = _prepare_partial(hdir, stamp, ctx)
+    prev_ok = db.last_run(host["id"], status=("success", "warning"))
+    if prev_dir:
+        in_use.add(prev_dir)
+    try:
+        stats, warnings, issue = await routeros.collect(
+            host, ctx, partial, prev_dir, float(verify.get_settings()["drop_pct"] or 0))
+    except routeros.RouterOSError as e:
+        ctx.finish("failed", str(e))
+        return
+    finally:
+        in_use.discard(prev_dir)
+    status, notes = _finalize(host, ctx, hdir, partial, stamp, stats, (prev_ok or {}).get("stats"), issue)
+    if warnings:
+        status = "warning"
+        notes = warnings + notes
+    if stats["files_transferred"] == 0 and status == "success":
+        notes.insert(0, "no changes")
+    ctx.finish(status, ", ".join(notes), snapshot=stamp, stats=stats)
 
 
 async def test_connection(host: dict) -> tuple[bool, str]:
     """List the remote root directory; works with both rrsync-restricted and normal keys."""
+    if routeros.is_routeros(host):
+        return await routeros.test_connection(host)
     argv = [config.RSYNC_BIN, "--list-only", "-e", sshkeys.ssh_command_string(host)]
     if host["acls_xattrs"]:
         # Same options as the real backup, so an rsync without ACL/xattr support fails here too.

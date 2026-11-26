@@ -3,6 +3,23 @@
 {% block content %}
 <div class="crumbs"><a href="/">Hosts</a> / <a href="/hosts/{{ host.id }}">{{ host.name }}</a> /</div>
 <h1>Connection test</h1>
+{% if host.scope == 'routeros' %}
+{% if ok %}
+<div class="flash success">Connected to {{ host.user }}@{{ host.address }} and read the configuration with <code>/export</code>. Backups should work.</div>
+{% else %}
+<div class="flash error">Connection failed.</div>
+<div class="card">
+  <p><strong>Common causes</strong></p>
+  <ul>
+    <li><code>Permission denied</code>: the key isn't imported for <strong>{{ host.user }}</strong> (<code>/user ssh-keys print</code>), the user's <code>address=</code> doesn't include this server, or the user doesn't exist. See the router setup in the host settings.</li>
+    <li><code>Connection refused</code> or a timeout: SSH is disabled or limited in <code>/ip service</code> (<code>available-from</code>), or the router's firewall drops it in the input chain.</li>
+    <li><code>not enough permissions</code>: the user's group needs the policies <code>ssh,read,sensitive,ftp</code>.</li>
+    <li><code>REMOTE HOST IDENTIFICATION HAS CHANGED</code>: the router was reset or replaced; use “Forget SSH host key” on the host page.</li>
+  </ul>
+</div>
+{% endif %}
+<pre class="log">{{ output }}</pre>
+{% else %}
 {% if ok %}
 <div class="flash success">Connected to {{ host.user }}@{{ host.address }} and listed <code>{{ 'the home folder' if host.scope == 'home' else '/' }}</code> with rsync. Backups should work.</div>
 {% else %}
@@ -31,6 +48,7 @@
 <div class="flash">The restore key is not authorised on this host (optional). To restore from the web UI, add this line to <code>{{ '~/.ssh/authorized_keys' if host.scope == 'home' else '/root/.ssh/authorized_keys' }}</code>:</div>
 <pre class="copy">{{ restore_line }}</pre>
 <details><summary>Output</summary><pre class="log">{{ restore_output }}</pre></details>
+{% endif %}
 {% endif %}
 <p><a class="button" href="/hosts/{{ host.id }}">Back to {{ host.name }}</a></p>
 {% endblock %}

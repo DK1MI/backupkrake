@@ -11,6 +11,7 @@
 Backupkrake is a central, pull-based backup server for Linux/Unix hosts with a web interface.
 
 - **Pull over SSH**: the server connects to each client as `root` and copies files with `rsync`. Clients need only `rsync` and the server's public key, no agent.
+- **MikroTik routers**: the configuration export (optionally with secrets) and the router's own binary backup file, with a read-only RouterOS user. See [Adding hosts](https://backupkrake.rz01.org/hosts/#adding-a-mikrotik-router).
 - **Non-root hosts**: back up just your home folder on systems where you only have a normal account (e.g. shared Unix systems), with a key locked to that folder.
 - **Hardlinked snapshots**: every snapshot is a complete, browsable directory tree. Unchanged files are hardlinked to the previous snapshot, so each new snapshot only uses space for changed files. See [Snapshots and retention](https://backupkrake.rz01.org/snapshots/).
 - **Backup windows & bandwidth limits**: per host, e.g. only between 22:00 and 06:00 at max 20 MiB/s; a backup still running when the window closes is stopped and resumes the next night.

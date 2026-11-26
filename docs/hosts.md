@@ -1,11 +1,12 @@
 # Adding hosts
 
-A *host* is a machine Backupkrake backs up. There are two kinds:
+A *host* is a machine Backupkrake backs up. There are three kinds:
 
 | Kind | Logs in as | Backs up | Typical use |
 |---|---|---|---|
 | **Whole system** | `root` | absolute paths such as `/etc`, `/home`, `/var` | your own servers, NAS, desktops |
 | **Home folder only** | a normal user | paths inside that user's home folder | shared Unix systems, university logins, hosted shells |
+| **MikroTik router** | a read-only RouterOS user | the configuration export and, optionally, a binary backup file | RouterOS 7 routers, switches and access points |
 
 ## The SSH keys
 
@@ -150,6 +151,75 @@ Notes:
 - **Be a good neighbour:** respect the system's usage policy. A [backup window and bandwidth
   limit](backups.md#backup-windows) keep the load low.
 
+## Adding a MikroTik router
+
+RouterOS has no rsync and no forced commands in `authorized_keys`, so routers work differently. Backupkrake
+logs in as a dedicated RouterOS user whose group has no `write` policy, so it can read the configuration
+but can't change anything. Each backup saves:
+
+| File | Content |
+|---|---|
+| `export.rsc` | the configuration, from `/export terse` (with `show-sensitive` if **Include secrets** is ticked) |
+| `system.txt` | RouterOS version, model, serial number and firmware, needed to pick the right version for a restore |
+| e.g. `backupkrake.backup` | optional: the binary backup file the router creates with its own scheduler |
+
+RouterOS 7 is needed: v6 doesn't accept the server's ed25519 key.
+
+### 1. Create the backup user on the router
+
+1. Download the server's key as **`backupkrake.pub`** (link in the router setup hint of the host form, or
+   `/setup/backupkrake.pub`) and upload it to the router, e.g. in Winbox under *Files*, or with
+   `scp backupkrake.pub admin@router:`.
+2. In the RouterOS terminal (the host form shows these lines with your SSH user filled in):
+
+    ```
+    /user group add name=backupkrake policy=ssh,read,sensitive,ftp
+    /user add name=backupkrake group=backupkrake address=<backupkrake-IP>/32 password=<long random password>
+    /user ssh-keys import user=backupkrake public-key-file=backupkrake.pub
+    ```
+
+    - `read` and `sensitive`: the user can export the whole configuration, secrets included.
+    - `ftp`: it can download files (the binary backup) over SFTP.
+    - No `write`: it can't change the configuration. `address=` only accepts logins from Backupkrake.
+    - Once a key is imported, RouterOS no longer accepts the password for that user by default.
+
+3. Make sure SSH is reachable from Backupkrake: `/ip service` (`ssh`, `available-from`) and the
+   firewall's input chain.
+
+### 2. Optional: let the router create a binary backup
+
+A binary `.backup` file also contains what the export lacks: users and their passwords, and certificate
+private keys. It restores only to the **same model**, though, and only as a whole. The backup user can't
+create it (that needs `write`), so the router creates it itself, a little before Backupkrake's schedule:
+
+```
+/system scheduler add name=backupkrake-backup interval=1d start-time=01:30:00 \
+    on-event="/system backup save name=backupkrake password=<backup password>"
+```
+
+The password encrypts the file. Keep it somewhere other than the router: you need it to restore.
+Then enter `backupkrake.backup` as **Binary backup file** in the host form. Backupkrake downloads the file
+on each backup and marks the run as a **warning** if the file is missing or older than two days (the
+router's scheduler stopped, or its clock is wrong).
+
+### 3. Add the host in the web UI
+
+**Add host**, choose **MikroTik router**, and enter the name, the router's address and the SSH user
+(`backupkrake`). Paths, excludes, the bandwidth limit and pre/post commands don't apply to routers, so the
+form hides them. **Test connection** reads the router's identity and a few lines of the export (without
+secrets).
+
+Notes:
+
+- **Include secrets** is on by default. The export then contains WireGuard and IPsec private keys,
+  Wi-Fi, PPPoE and other passwords, in the snapshots and in their offsite copies. Without them, a
+  restored router needs every secret entered again.
+- An unchanged configuration produces an identical `export.rsc`: Backupkrake leaves out the timestamp
+  line RouterOS writes at the top. The file is then a hard link to the previous snapshot's, and the run
+  says *no changes*. A daily schedule costs almost no space.
+- The export never appears in the run log, because it may contain secrets.
+- Restores go the other way by hand, see [Restoring a MikroTik router](restoring.md#restoring-a-mikrotik-router).
+
 ## BSD, macOS and other Unix systems
 
 Backupkrake only needs rsync and sshd on the client, so FreeBSD, NetBSD, OpenBSD and macOS work too.
@@ -165,7 +235,8 @@ Backupkrake only needs rsync and sshd on the client, so FreeBSD, NetBSD, OpenBSD
 ## Editing and deleting hosts
 
 **Edit** on a host's page changes all settings except the name. Changing the host kind (whole system ↔
-home folder) changes the snapshot layout, so the next backup is a full copy.
+home folder) changes the snapshot layout, so the next backup is a full copy. A host can't be switched to
+or from **MikroTik router**; add a new host instead.
 
 **Danger zone → Delete host** removes the host and its schedule. Its snapshots stay in
 `/data/hosts/<name>/` unless you also tick *also delete all snapshots*. A running backup must be

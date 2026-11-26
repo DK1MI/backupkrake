@@ -27,10 +27,11 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-dev.txt
 
-      - name: Install rsync and restic
+      - name: Install rsync, restic and sftp-server
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q rsync restic
+          # sftp-server: tests/fakessh serves scp's SFTP mode with it (RouterOS binary backups)
+          sudo apt-get install -y -q rsync restic openssh-sftp-server
           # rrsync ships in /usr/bin since rsync 3.2.4 packaging; fall back to the doc copy
           if ! command -v rrsync >/dev/null; then
             src=$(ls /usr/share/doc/rsync/scripts/rrsync* | head -1)

@@ -58,6 +58,8 @@ def make_params(
 ) -> dict:
     if mode not in MODES:
         raise RestoreError("Unknown restore mode")
+    if "routeros" in (source.get("scope"), target.get("scope")):
+        raise RestoreError("Restores to or from a RouterOS host aren't supported; download the files instead")
     root = backup.snapshot_path(source["name"], snap)  # raises if missing/invalid
     parts = browse.clean_rel(rel)
     browse.resolve(root, "/".join(parts), allow_final_symlink=True)

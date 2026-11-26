@@ -8,6 +8,7 @@ There are several ways to get data back, from a single file in the browser to a 
 | a file but you don't know when it last existed | [Find a file](#finding-a-file-across-snapshots) |
 | files back on the client (or on another host) | [Push-restore](#restoring-to-a-client) |
 | a large amount of data, quickly | [rsync from the server's disk](#restoring-from-the-servers-disk) |
+| a MikroTik router's configuration | [Restoring a MikroTik router](#restoring-a-mikrotik-router) |
 | data after the backup server itself is lost | [Offsite restore](offsite.md#offsite-snapshots-and-restoring-from-offsite) and [Disaster recovery](operations.md#disaster-recovery) |
 
 ## Browsing and downloading
@@ -110,6 +111,40 @@ without a dry run. **Change options** takes you back to the form.
 - The host's bandwidth limit applies to restores, too.
 - Restoring services' data (databases, mail stores) while the service runs can confuse it. Stop the
   service first, or restore to the staging directory and swap folders.
+
+## Restoring a MikroTik router
+
+Router snapshots can't be pushed back from the web UI. **Restore…** is hidden for them, because the
+backup user is read-only. Download the files instead (**Browse** the snapshot, then **Download**) and
+load them on the router.
+
+**From the export** (`export.rsc`), on any model:
+
+1. Check `system.txt` for the RouterOS version, and install the same version on the router if possible.
+   An export from a newer version can contain commands an older one doesn't know.
+2. Read the export first. Interface names and MAC addresses differ between devices, so on another model
+   edit those lines (e.g. `ether1` → `sfp1`).
+3. Reset the router to an empty configuration, then upload `export.rsc` (Winbox *Files*, or `scp`) and
+   import it:
+
+    ```
+    /system reset-configuration no-defaults=yes skip-backup=yes
+    # after the reboot, connect via MAC-Winbox and upload export.rsc
+    /import file-name=export.rsc verbose=yes
+    ```
+
+    `verbose=yes` shows each line, so you see where an import stops.
+4. Users aren't in the export: set the admin password and re-create the backup user (see [Adding a
+   MikroTik router](hosts.md#adding-a-mikrotik-router)). Without **Include secrets**, also enter every
+   password and private key again.
+
+**From the binary backup** (`.backup`), on the same model only: upload the file to the router and load
+it with the password you used in the router's scheduler. The router reboots with the saved
+configuration, users and certificates included.
+
+```
+/system backup load name=backupkrake.backup password=<backup password>
+```
 
 ## Restoring from the server's disk
 

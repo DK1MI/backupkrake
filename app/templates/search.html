@@ -50,7 +50,7 @@
         <td class="actions">
           <a class="button small" href="/hosts/{{ host.id }}/browse/{{ v.newest }}?path={{ (r.path if r.kind == 'dir' else parent)|urlencode }}">Browse</a>
           {% if r.kind in ('file', 'dir') %}<a class="button small" href="/hosts/{{ host.id }}/download/{{ v.newest }}?path={{ r.path|urlencode }}">Download</a>{% endif %}
-          <a class="button small" href="/hosts/{{ host.id }}/restore/{{ v.newest }}?path={{ r.path|urlencode }}">Restore…</a>
+          {% if host.scope != 'routeros' %}<a class="button small" href="/hosts/{{ host.id }}/restore/{{ v.newest }}?path={{ r.path|urlencode }}">Restore…</a>{% endif %}
         </td>
       </tr>
     {% endfor %}

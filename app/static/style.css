@@ -216,8 +216,9 @@ legend label.inline { font-weight: 600; }
 .with-unit input { max-width: 7rem; }
 
 /* host scope: show only the hints for the selected kind of host */
-form:has(input[name=scope][value=system]:checked) .scope-home,
-form:has(input[name=scope][value=home]:checked) .scope-system { display: none; }
+form:has(input[name=scope][value=system]:checked) :is(.scope-home, .scope-routeros),
+form:has(input[name=scope][value=home]:checked) :is(.scope-system, .scope-routeros),
+form:has(input[name=scope][value=routeros]:checked) :is(.scope-system, .scope-home, .not-routeros) { display: none; }
 code.copyable { word-break: break-all; }
 #restore-form[data-target=home] .t-system, #restore-form:not([data-target=home]) .t-home { display: none; }
 

@@ -87,6 +87,15 @@ def ssh_argv(host: dict, remote_cmd: str) -> list[str]:
     return [config.SSH_BIN] + ssh_options(host) + [f"{host['user']}@{host['address']}", remote_cmd]
 
 
+def scp_argv(host: dict, remote_path: str, local: Path) -> list[str]:
+    """Download one file with scp (SFTP protocol), with the backup key and the same ssh options.
+    scp takes the port as -P, and -S makes it use the configured ssh binary."""
+    opts = ssh_options(host)
+    i = opts.index("-p")
+    opts[i] = "-P"
+    return [config.SCP_BIN, "-q", "-S", config.SSH_BIN] + opts + [remote_spec(host, remote_path), str(local)]
+
+
 def remote_spec(host: dict, path: str) -> str:
     addr = host["address"]
     if ":" in addr and not addr.startswith("["):  # IPv6 literal
